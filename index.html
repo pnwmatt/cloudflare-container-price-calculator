@@ -1,0 +1,243 @@
+import React, { useState } from 'react';
+
+const CloudflareContainersPricingCalculator = () => {
+  const [frequency, setFrequency] = useState('minutely');
+  const [runDuration, setRunDuration] = useState(10);
+  const [includeAllocations, setIncludeAllocations] = useState(true);
+
+  const instanceTypes = [
+    { name: 'dev', memory: 0.25, cpu: 1/16, disk: 2 },
+    { name: 'basic', memory: 1, cpu: 1/4, disk: 4 },
+    { name: 'standard', memory: 4, cpu: 1/2, disk: 4 },
+    { name: 'standard-2', memory: 6, cpu: 1, disk: 12 },
+    { name: 'standard-3', memory: 8, cpu: 2, disk: 16 },
+    { name: 'standard-4', memory: 12, cpu: 4, disk: 20 }
+  ];
+
+  const pricing = {
+    memory: 0.0000025, // per GiB-second
+    cpu: 0.000020,     // per vCPU-second
+    disk: 0.00000007   // per GB-second
+  };
+
+  const includedMonthly = {
+    memory: 25 * 3600,    // 25 GiB-hours in GiB-seconds
+    cpu: 375 * 60,        // 375 vCPU-minutes in vCPU-seconds
+    disk: 200 * 3600      // 200 GB-hours in GB-seconds
+  };
+
+  const calculateCost = (instance) => {
+    const daysInMonth = 30;
+    let executionsPerDay;
+
+    switch(frequency) {
+      case 'daily':
+        executionsPerDay = 1;
+        break;
+      case 'hourly':
+        executionsPerDay = 24;
+        break;
+      case 'minutely':
+        executionsPerDay = 24 * 60;
+        break;
+      default:
+        executionsPerDay = 1;
+    }
+
+    const totalExecutions = executionsPerDay * daysInMonth;
+    const totalSeconds = totalExecutions * runDuration;
+
+    // Calculate usage in respective units
+    const memoryUsage = instance.memory * totalSeconds; // GiB-seconds
+    const cpuUsage = instance.cpu * totalSeconds;       // vCPU-seconds
+    const diskUsage = instance.disk * totalSeconds;     // GB-seconds
+
+    // Calculate billable usage (subtract included amounts)
+    const billableMemory = includeAllocations ? Math.max(0, memoryUsage - includedMonthly.memory) : memoryUsage;
+    const billableCpu = includeAllocations ? Math.max(0, cpuUsage - includedMonthly.cpu) : cpuUsage;
+    const billableDisk = includeAllocations ? Math.max(0, diskUsage - includedMonthly.disk) : diskUsage;
+
+    // Calculate costs
+    const memoryCost = billableMemory * pricing.memory;
+    const cpuCost = billableCpu * pricing.cpu;
+    const diskCost = billableDisk * pricing.disk;
+    const totalCost = memoryCost + cpuCost + diskCost;
+
+    return {
+      totalExecutions,
+      totalSeconds,
+      costs: {
+        memory: memoryCost,
+        cpu: cpuCost,
+        disk: diskCost,
+        total: totalCost
+      },
+      usage: {
+        memory: memoryUsage,
+        cpu: cpuUsage,
+        disk: diskUsage
+      },
+      billable: {
+        memory: billableMemory,
+        cpu: billableCpu,
+        disk: billableDisk
+      }
+    };
+  };
+
+  return (
+    <div className="max-w-4xl mx-auto p-6 bg-white">
+      <h1 className="text-3xl font-bold mb-6 text-gray-800">Cloudflare Containers Pricing Calculator</h1>
+      
+      <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6">
+        <p className="text-sm text-blue-800">
+          <strong>Note:</strong> The Workers Paid plan costs $5/month and includes free monthly allocations.
+        </p>
+      </div>
+
+      <div className="space-y-6 mb-8">
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-2">
+            Include monthly free allocations?
+          </label>
+          <div className="space-x-4">
+            <label className="inline-flex items-center">
+              <input
+                type="radio"
+                value="true"
+                checked={includeAllocations === true}
+                onChange={() => setIncludeAllocations(true)}
+                className="mr-2"
+              />
+              <span>Yes (Workers Paid plan)</span>
+            </label>
+            <label className="inline-flex items-center">
+              <input
+                type="radio"
+                value="false"
+                checked={includeAllocations === false}
+                onChange={() => setIncludeAllocations(false)}
+                className="mr-2"
+              />
+              <span>No (pay per use)</span>
+            </label>
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-2">
+            How frequently does your task run?
+          </label>
+          <div className="space-x-4">
+            {['daily', 'hourly', 'minutely'].map((freq) => (
+              <label key={freq} className="inline-flex items-center">
+                <input
+                  type="radio"
+                  value={freq}
+                  checked={frequency === freq}
+                  onChange={(e) => setFrequency(e.target.value)}
+                  className="mr-2"
+                />
+                <span className="capitalize">{freq}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-2">
+            How many seconds does the task run per execution?
+          </label>
+          <input
+            type="number"
+            value={runDuration}
+            onChange={(e) => setRunDuration(Number(e.target.value))}
+            min="0.01"
+            step="0.1"
+            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+          />
+        </div>
+      </div>
+
+      <div className="mb-4">
+        <h2 className="text-xl font-semibold mb-2 text-gray-800">30-Day Cost Breakdown</h2>
+        <p className="text-sm text-gray-600 mb-4">
+          Running {
+            frequency === 'daily' ? '1 time per day (30 times per month)' : 
+            frequency === 'hourly' ? '24 times per day (720 times per month)' : 
+            '1,440 times per day (43,200 times per month)'
+          } for {runDuration} seconds each time
+        </p>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse bg-white shadow-sm rounded-lg overflow-hidden">
+          <thead>
+            <tr className="bg-gray-100">
+              <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700">Instance Type</th>
+              <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700">Specs</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold text-gray-700">Total Executions</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold text-gray-700">Memory Cost</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold text-gray-700">CPU Cost</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold text-gray-700">Disk Cost</th>
+              <th className="px-4 py-3 text-right text-sm font-semibold text-gray-700">Total Cost</th>
+            </tr>
+          </thead>
+          <tbody>
+            {instanceTypes.map((instance, idx) => {
+              const calc = calculateCost(instance);
+              const withinFreeTier = calc.costs.total === 0;
+              return (
+                <tr key={instance.name} className={idx % 2 === 0 ? 'bg-white' : 'bg-gray-50'}>
+                  <td className="px-4 py-3 text-sm font-medium text-gray-900 capitalize">{instance.name}</td>
+                  <td className="px-4 py-3 text-sm text-gray-600">
+                    {instance.memory < 1 ? `${instance.memory * 1024} MiB` : `${instance.memory} GiB`} / {instance.cpu < 1 ? `${instance.cpu.toFixed(4)} vCPU` : `${instance.cpu} vCPU`} / {instance.disk} GB
+                  </td>
+                  <td className="px-4 py-3 text-sm text-right text-gray-700">
+                    {calc.totalExecutions.toLocaleString()}
+                  </td>
+                  <td className="px-4 py-3 text-sm text-right text-gray-700">
+                    ${calc.costs.memory.toFixed(8)}
+                    {withinFreeTier && <span className="text-xs text-green-600 block">covered</span>}
+                  </td>
+                  <td className="px-4 py-3 text-sm text-right text-gray-700">
+                    ${calc.costs.cpu.toFixed(8)}
+                    {withinFreeTier && <span className="text-xs text-green-600 block">covered</span>}
+                  </td>
+                  <td className="px-4 py-3 text-sm text-right text-gray-700">
+                    ${calc.costs.disk.toFixed(8)}
+                    {withinFreeTier && <span className="text-xs text-green-600 block">covered</span>}
+                  </td>
+                  <td className="px-4 py-3 text-sm text-right font-semibold text-gray-900">
+                    ${calc.costs.total.toFixed(8)}
+                    {withinFreeTier && <span className="text-xs text-green-600 block font-normal">Free tier!</span>}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="mt-6 text-sm text-gray-600 space-y-2">
+        {includeAllocations && (
+          <>
+            <p><strong>Included monthly allocations (Workers Paid plan):</strong></p>
+            <ul className="list-disc list-inside ml-4">
+              <li>25 GiB-hours of memory (90,000 GiB-seconds)</li>
+              <li>375 vCPU-minutes (22,500 vCPU-seconds)</li>
+              <li>200 GB-hours of disk (720,000 GB-seconds)</li>
+            </ul>
+          </>
+        )}
+        <p className="mt-4">
+          {includeAllocations 
+            ? "Costs shown are only for the container usage beyond the included allocations. Additional charges may apply for Workers, Durable Objects, and egress bandwidth."
+            : "Costs shown are for all container usage without any free tier allocations. Additional charges may apply for Workers, Durable Objects, and egress bandwidth."}
+        </p>
+      </div>
+    </div>
+  );
+};
+
+export default CloudflareContainersPricingCalculator;
